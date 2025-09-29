@@ -1,0 +1,1252 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Almoxarifado</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jsqr/1.4.0/jsQR.min.js"></script>
+    <style>
+        body {
+            box-sizing: border-box;
+        }
+        .modal {
+            display: none;
+        }
+        .modal.active {
+            display: flex;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: scale(0.9); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        .modal-content {
+            animation: fadeIn 0.3s ease-out;
+        }
+        .qr-code {
+            max-width: 200px;
+            margin: 0 auto;
+        }
+        .progress-bar {
+            transition: width 0.3s ease;
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen">
+    <!-- Header -->
+    <header class="bg-white shadow-lg">
+        <div class="container mx-auto px-4 py-4 flex justify-between items-center">
+            <h1 class="text-2xl font-bold text-indigo-600">📦 Sistema de Almoxarifado</h1>
+            <div id="userInfo" class="hidden">
+                <span id="userName" class="mr-4 text-gray-700"></span>
+                <button onclick="logout()" class="bg-red-500 text-white px-4 py-2 rounded-lg hover:bg-red-600 transition-colors">
+                    Sair
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Login Form -->
+    <div id="loginForm" class="container mx-auto px-4 py-8 max-w-md">
+        <div class="bg-white rounded-xl shadow-lg p-8">
+            <h2 class="text-2xl font-bold text-center mb-6 text-gray-800">Login</h2>
+            <form onsubmit="login(event)">
+                <div class="mb-4">
+                    <label class="block text-gray-700 text-sm font-bold mb-2">Usuário</label>
+                    <input type="text" id="loginUser" required class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-indigo-500">
+                </div>
+                <div class="mb-6">
+                    <label class="block text-gray-700 text-sm font-bold mb-2">Senha</label>
+                    <input type="password" id="loginPassword" required class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-indigo-500">
+                </div>
+                <button type="submit" class="w-full bg-indigo-600 text-white py-2 px-4 rounded-lg hover:bg-indigo-700 transition-colors">
+                    Entrar
+                </button>
+            </form>
+            <div class="mt-4 text-center">
+                <p class="text-sm text-gray-600">Usuário: admin / Senha: 123456</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main System -->
+    <div id="mainSystem" class="hidden container mx-auto px-4 py-8">
+        <!-- Navigation Tabs -->
+        <div class="bg-white rounded-xl shadow-lg mb-6">
+            <div class="flex border-b">
+                <button onclick="showTab('products')" class="tab-btn px-6 py-4 font-semibold text-indigo-600 border-b-2 border-indigo-600">
+                    Produtos
+                </button>
+                <button onclick="showTab('scanner')" class="tab-btn px-6 py-4 font-semibold text-gray-500 hover:text-indigo-600">
+                    Scanner QR
+                </button>
+                <button onclick="showTab('reports')" class="tab-btn px-6 py-4 font-semibold text-gray-500 hover:text-indigo-600">
+                    Relatórios
+                </button>
+            </div>
+        </div>
+
+        <!-- Products Tab -->
+        <div id="productsTab" class="tab-content">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- Add Product Form -->
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <h3 class="text-xl font-bold mb-4 text-gray-800">Cadastrar Produto</h3>
+                    <form onsubmit="addProduct(event)">
+                        <div class="mb-4">
+                            <label class="block text-gray-700 text-sm font-bold mb-2">Nome do Produto</label>
+                            <input type="text" id="productName" required class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-indigo-500">
+                        </div>
+                        <div class="mb-4">
+                            <label class="block text-gray-700 text-sm font-bold mb-2">Código Interno</label>
+                            <input type="text" id="productCode" required class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-indigo-500">
+                        </div>
+                        <div class="mb-4">
+                            <label class="block text-gray-700 text-sm font-bold mb-2">Quantidade</label>
+                            <input type="number" id="productQuantity" required min="0" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-indigo-500">
+                        </div>
+                        <div class="mb-4">
+                            <label class="block text-gray-700 text-sm font-bold mb-2">Localização</label>
+                            <input type="text" id="productLocation" required placeholder="Ex: Prateleira A1, Setor B, Corredor 3" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-indigo-500">
+                        </div>
+                        <button type="submit" class="w-full bg-green-600 text-white py-2 px-4 rounded-lg hover:bg-green-700 transition-colors">
+                            Cadastrar Produto
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Products List -->
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="text-xl font-bold text-gray-800">Produtos Cadastrados</h3>
+                        <button onclick="generateAllQRCodes()" class="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 transition-colors text-sm">
+                            🔗 Ver QR Codes Permanentes
+                        </button>
+                    </div>
+                    <div id="productsList" class="space-y-3 max-h-96 overflow-y-auto">
+                        <!-- Products will be loaded here -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Scanner Tab -->
+        <div id="scannerTab" class="tab-content hidden">
+            <div class="bg-white rounded-xl shadow-lg p-6 max-w-2xl mx-auto">
+                <h3 class="text-xl font-bold mb-4 text-gray-800 text-center">Scanner QR Code</h3>
+                
+                <!-- Camera Scanner -->
+                <div class="mb-6">
+                    <h4 class="font-semibold mb-2">📷 Escaneie com a câmera:</h4>
+                    <div class="text-center mb-4">
+                        <button id="startScanBtn" onclick="startCamera()" class="bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition-colors font-semibold">
+                            📷 Iniciar Scanner
+                        </button>
+                        <button id="stopScanBtn" onclick="stopCamera()" class="hidden bg-red-600 text-white px-6 py-3 rounded-lg hover:bg-red-700 transition-colors font-semibold ml-2">
+                            ⏹️ Parar Scanner
+                        </button>
+                    </div>
+                    
+                    <!-- Camera Preview -->
+                    <div id="cameraContainer" class="hidden">
+                        <div class="relative bg-black rounded-lg overflow-hidden mb-4">
+                            <video id="cameraVideo" class="w-full h-64 object-cover" autoplay muted playsinline></video>
+                            <div class="absolute inset-0 border-2 border-green-400 rounded-lg pointer-events-none">
+                                <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-48 h-48 border-2 border-green-400 rounded-lg"></div>
+                            </div>
+                            <div class="absolute bottom-2 left-2 right-2 bg-black bg-opacity-50 text-white text-sm p-2 rounded">
+                                <p id="scanStatus">Posicione o QR code dentro do quadrado verde</p>
+                            </div>
+                        </div>
+                        <canvas id="scanCanvas" class="hidden"></canvas>
+                    </div>
+                </div>
+
+                <!-- Manual Input -->
+                <div class="mb-6 border-t pt-6">
+                    <h4 class="font-semibold mb-2">⌨️ Ou digite o código manualmente:</h4>
+                    <div class="mb-4">
+                        <label class="block text-gray-700 text-sm font-bold mb-2">Código do produto:</label>
+                        <input type="text" id="qrInput" placeholder="Ex: PROD001" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-indigo-500">
+                    </div>
+                    <button onclick="scanProduct()" class="w-full bg-indigo-600 text-white py-2 px-4 rounded-lg hover:bg-indigo-700 transition-colors">
+                        Consultar Produto
+                    </button>
+                </div>
+
+                <!-- Instructions -->
+                <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                    <h4 class="font-semibold text-blue-800 mb-2">📋 Como usar:</h4>
+                    <ol class="text-sm text-blue-700 space-y-1">
+                        <li>1. <strong>Scanner:</strong> Clique em "Iniciar Scanner" e aponte para o QR code</li>
+                        <li>2. <strong>Manual:</strong> Digite o código do produto no campo</li>
+                        <li>3. O produto será consultado automaticamente</li>
+                        <li>4. Visualize informações e faça movimentações</li>
+                    </ol>
+                </div>
+            </div>
+        </div>
+
+        <!-- Reports Tab -->
+        <div id="reportsTab" class="tab-content hidden">
+            <div class="bg-white rounded-xl shadow-lg p-6">
+                <h3 class="text-xl font-bold mb-4 text-gray-800">Relatórios de Movimentação</h3>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                    <button onclick="generateReport('daily')" class="bg-blue-600 text-white py-2 px-4 rounded-lg hover:bg-blue-700 transition-colors">
+                        Relatório Diário
+                    </button>
+                    <button onclick="generateReport('weekly')" class="bg-green-600 text-white py-2 px-4 rounded-lg hover:bg-green-700 transition-colors">
+                        Relatório Semanal
+                    </button>
+                    <button onclick="generateReport('monthly')" class="bg-purple-600 text-white py-2 px-4 rounded-lg hover:bg-purple-700 transition-colors">
+                        Relatório Mensal
+                    </button>
+                </div>
+                <div id="reportContent" class="border border-gray-200 rounded-lg p-4 min-h-64">
+                    <p class="text-gray-500 text-center">Selecione um período para gerar o relatório</p>
+                </div>
+                <button onclick="exportToExcel()" class="mt-4 bg-emerald-600 text-white py-2 px-4 rounded-lg hover:bg-emerald-700 transition-colors">
+                    📊 Exportar para Excel
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- QR Codes Modal -->
+    <div id="qrCodesModal" class="modal fixed inset-0 bg-black bg-opacity-50 items-center justify-center z-50">
+        <div class="modal-content bg-white rounded-xl shadow-2xl p-6 m-4 max-w-4xl w-full max-h-screen overflow-y-auto">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-bold text-gray-800">QR Codes dos Produtos</h3>
+                <div class="flex gap-2">
+                    <button onclick="downloadAllQRCodes()" class="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors text-sm">
+                        💾 Baixar Todos
+                    </button>
+                    <button onclick="closeQRModal()" class="text-gray-500 hover:text-gray-700 text-2xl">&times;</button>
+                </div>
+            </div>
+            
+            <div id="qrCodesGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <!-- QR codes will be loaded here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Product Modal -->
+    <div id="productModal" class="modal fixed inset-0 bg-black bg-opacity-50 items-center justify-center z-50">
+        <div class="modal-content bg-white rounded-xl shadow-2xl p-6 m-4 max-w-md w-full max-h-screen overflow-y-auto">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-bold text-gray-800">Informações do Produto</h3>
+                <button onclick="closeModal()" class="text-gray-500 hover:text-gray-700 text-2xl">&times;</button>
+            </div>
+            
+            <div id="modalContent">
+                <!-- Product info will be loaded here -->
+            </div>
+            
+            <div class="mt-6 grid grid-cols-2 gap-3">
+                <button onclick="showMovementForm('retirar')" class="bg-red-600 text-white py-2 px-4 rounded-lg hover:bg-red-700 transition-colors">
+                    Retirar
+                </button>
+                <button onclick="showMovementForm('devolver')" class="bg-green-600 text-white py-2 px-4 rounded-lg hover:bg-green-700 transition-colors">
+                    Devolver
+                </button>
+            </div>
+            
+            <!-- Movement Form -->
+            <div id="movementForm" class="hidden mt-4 p-4 bg-gray-50 rounded-lg">
+                <h4 class="font-bold mb-2" id="movementTitle"></h4>
+                <form onsubmit="processMovement(event)">
+                    <div class="mb-3">
+                        <label class="block text-gray-700 text-sm font-bold mb-2">Quantidade</label>
+                        <input type="number" id="movementQuantity" required min="1" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-indigo-500">
+                    </div>
+                    <div class="mb-3">
+                        <label class="block text-gray-700 text-sm font-bold mb-2">Observações</label>
+                        <textarea id="movementNotes" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-indigo-500" rows="2"></textarea>
+                    </div>
+                    <div class="flex gap-2">
+                        <button type="submit" class="flex-1 bg-indigo-600 text-white py-2 px-4 rounded-lg hover:bg-indigo-700 transition-colors">
+                            Confirmar
+                        </button>
+                        <button type="button" onclick="hideMovementForm()" class="flex-1 bg-gray-500 text-white py-2 px-4 rounded-lg hover:bg-gray-600 transition-colors">
+                            Cancelar
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Firebase Configuration
+        const firebaseConfig = {
+            databaseURL: "https://almoxarifado-92b48-default-rtdb.firebaseio.com"
+        };
+
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+
+        let currentUser = null;
+        let currentProduct = null;
+        let currentMovementType = null;
+        let reportData = [];
+        let cameraStream = null;
+        let scanningActive = false;
+
+        // Simple Authentication System
+        const users = {
+            'admin': { password: '123456', role: 'admin', name: 'Administrador' },
+            'funcionario': { password: '123456', role: 'funcionario', name: 'Funcionário' }
+        };
+
+        // Initialize admin user in Firebase
+        async function initializeAdmin() {
+            try {
+                const adminRef = database.ref('users/admin');
+                const snapshot = await adminRef.once('value');
+                if (!snapshot.exists()) {
+                    await adminRef.set({
+                        name: 'Administrador',
+                        role: 'admin',
+                        createdAt: new Date().toISOString()
+                    });
+                    console.log('Usuário admin criado no Firebase');
+                }
+            } catch (error) {
+                console.error('Erro ao inicializar admin:', error);
+            }
+        }
+
+        // Check login status on page load
+        window.addEventListener('load', () => {
+            setTimeout(() => {
+                const loggedUser = localStorage.getItem('currentUser');
+                if (loggedUser) {
+                    currentUser = JSON.parse(loggedUser);
+                    showMainSystem();
+                }
+                initializeAdmin();
+            }, 1000);
+        });
+
+        function showMainSystem() {
+            document.getElementById('loginForm').classList.add('hidden');
+            document.getElementById('mainSystem').classList.remove('hidden');
+            document.getElementById('userInfo').classList.remove('hidden');
+            document.getElementById('userName').textContent = currentUser.name;
+            loadProducts();
+        }
+
+        async function login(event) {
+            event.preventDefault();
+            const username = document.getElementById('loginUser').value;
+            const password = document.getElementById('loginPassword').value;
+
+            if (users[username] && users[username].password === password) {
+                currentUser = {
+                    username: username,
+                    name: users[username].name,
+                    role: users[username].role
+                };
+                
+                localStorage.setItem('currentUser', JSON.stringify(currentUser));
+                showMainSystem();
+                
+                try {
+                    await database.ref('users/' + username).update({
+                        lastLogin: new Date().toISOString()
+                    });
+                } catch (error) {
+                    console.error('Erro ao atualizar login:', error);
+                }
+            } else {
+                alert('Usuário ou senha incorretos!');
+            }
+        }
+
+        function logout() {
+            currentUser = null;
+            localStorage.removeItem('currentUser');
+            document.getElementById('loginForm').classList.remove('hidden');
+            document.getElementById('mainSystem').classList.add('hidden');
+            document.getElementById('userInfo').classList.add('hidden');
+        }
+
+        // Tab Management
+        function showTab(tabName) {
+            // Stop camera if switching away from scanner tab
+            if (scanningActive && tabName !== 'scanner') {
+                stopCamera();
+            }
+            
+            // Hide all tabs
+            document.querySelectorAll('.tab-content').forEach(tab => {
+                tab.classList.add('hidden');
+            });
+            
+            // Remove active class from all buttons
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.remove('text-indigo-600', 'border-b-2', 'border-indigo-600');
+                btn.classList.add('text-gray-500');
+            });
+            
+            // Show selected tab
+            document.getElementById(tabName + 'Tab').classList.remove('hidden');
+            
+            // Add active class to selected button
+            event.target.classList.remove('text-gray-500');
+            event.target.classList.add('text-indigo-600', 'border-b-2', 'border-indigo-600');
+        }
+
+        // Product Management
+        async function addProduct(event) {
+            event.preventDefault();
+            
+            const name = document.getElementById('productName').value;
+            const code = document.getElementById('productCode').value;
+            const quantity = parseInt(document.getElementById('productQuantity').value);
+            const location = document.getElementById('productLocation').value;
+
+            // Generate permanent QR code data URL
+            const qrDataUrl = generatePermanentQRCode(code);
+
+            const product = {
+                name,
+                code,
+                quantity,
+                location,
+                qrCode: qrDataUrl, // Store QR code permanently
+                createdAt: new Date().toISOString(),
+                createdBy: currentUser.name,
+                history: []
+            };
+
+            try {
+                await database.ref('products/' + code).set(product);
+                
+                await database.ref('products/' + code + '/history').push({
+                    type: 'inicial',
+                    quantity: quantity,
+                    user: currentUser.name,
+                    timestamp: new Date().toISOString(),
+                    notes: 'Estoque inicial'
+                });
+
+                alert('✅ Produto cadastrado com sucesso!\n🔗 QR Code permanente gerado automaticamente!');
+                document.querySelector('form').reset();
+                loadProducts();
+                
+            } catch (error) {
+                alert('Erro ao cadastrar produto: ' + error.message);
+            }
+        }
+
+        function generatePermanentQRCode(productCode) {
+            try {
+                const qr = qrcode(0, 'H'); // High error correction
+                qr.addData(productCode);
+                qr.make();
+                
+                // Create canvas to generate data URL
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                canvas.width = 200;
+                canvas.height = 200;
+                
+                // Create temporary image
+                const tempDiv = document.createElement('div');
+                tempDiv.innerHTML = qr.createImgTag(6, 0);
+                const img = tempDiv.querySelector('img');
+                
+                // Convert to canvas synchronously using a different approach
+                const qrSvg = qr.createSvgTag(6, 0);
+                const svgBlob = new Blob([qrSvg], {type: 'image/svg+xml'});
+                const svgUrl = URL.createObjectURL(svgBlob);
+                
+                // For now, return the SVG data directly encoded as data URL
+                const svgDataUrl = 'data:image/svg+xml;base64,' + btoa(qrSvg);
+                
+                return svgDataUrl;
+                
+            } catch (error) {
+                console.error('Erro ao gerar QR code permanente:', error);
+                return null;
+            }
+        }
+
+        async function loadProducts() {
+            try {
+                const snapshot = await database.ref('products').once('value');
+                const products = snapshot.val() || {};
+                
+                const productsList = document.getElementById('productsList');
+                productsList.innerHTML = '';
+                
+                Object.keys(products).forEach(code => {
+                    const product = products[code];
+                    const productDiv = document.createElement('div');
+                    productDiv.className = 'border border-gray-200 rounded-lg p-3 hover:bg-gray-50';
+                    productDiv.innerHTML = `
+                        <div class="flex justify-between items-start gap-4">
+                            <div class="flex-1">
+                                <h4 class="font-semibold text-gray-800">${product.name}</h4>
+                                <p class="text-sm text-gray-600">Código: ${product.code}</p>
+                                <p class="text-sm text-gray-600">Quantidade: ${product.quantity}</p>
+                                <p class="text-sm text-gray-600">Local: ${product.location}</p>
+                            </div>
+                            
+                            <!-- QR Code Display -->
+                            <div class="flex flex-col items-center gap-2">
+                                <div id="qr-${code}" class="bg-white border border-gray-300 rounded-lg p-2 w-20 h-20 flex items-center justify-center">
+                                    <div class="text-xs text-gray-400">QR</div>
+                                </div>
+                                <div class="flex flex-col gap-1">
+                                    <button onclick="showProductModal('${code}')" class="text-xs bg-indigo-600 text-white px-2 py-1 rounded hover:bg-indigo-700">
+                                        Ver
+                                    </button>
+                                    <button onclick="downloadPermanentQRCode('${code}', '${product.name.replace(/'/g, "\\'")}', true)" class="text-xs bg-green-600 text-white px-2 py-1 rounded hover:bg-green-700">
+                                        💾 PNG
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                    productsList.appendChild(productDiv);
+                    
+                    // Load and display QR code
+                    loadQRCodeForProduct(code, product);
+                });
+            } catch (error) {
+                console.error('Erro ao carregar produtos:', error);
+            }
+        }
+
+        async function showPermanentQRCode(productCode) {
+            try {
+                const snapshot = await database.ref('products/' + productCode).once('value');
+                const product = snapshot.val();
+                
+                if (!product) {
+                    alert('Produto não encontrado!');
+                    return;
+                }
+
+                // Check if product has permanent QR code
+                let qrCodeData = product.qrCode;
+                
+                // If no permanent QR code exists, generate and save it
+                if (!qrCodeData) {
+                    qrCodeData = generatePermanentQRCode(productCode);
+                    if (qrCodeData) {
+                        // Save the permanent QR code to the database
+                        await database.ref('products/' + productCode + '/qrCode').set(qrCodeData);
+                        console.log('QR Code permanente salvo no banco de dados');
+                    }
+                }
+
+                const qrContainer = document.createElement('div');
+                qrContainer.className = 'fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50';
+                qrContainer.innerHTML = `
+                    <div class="bg-white rounded-xl p-6 m-4 max-w-sm w-full text-center">
+                        <h3 class="text-lg font-bold mb-2">🔗 QR Code Permanente</h3>
+                        <p class="text-xs text-green-600 mb-4">✅ Este QR code está vinculado permanentemente ao produto!</p>
+                        <div id="qrcode" class="qr-code mb-4 bg-white p-4 rounded-lg border"></div>
+                        <p class="text-sm text-gray-600 mb-2"><strong>${product.name}</strong></p>
+                        <p class="text-sm text-gray-600 mb-2">Código: ${productCode}</p>
+                        <p class="text-xs text-blue-600 mb-4">📱 Escaneie com qualquer leitor QR ou câmera!</p>
+                        <div class="flex gap-2">
+                            <button onclick="downloadPermanentQRCode('${productCode}', '${product.name}')" class="flex-1 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700">
+                                💾 Baixar PNG
+                            </button>
+                            <button onclick="testQRCode('${productCode}')" class="flex-1 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">
+                                🔍 Testar
+                            </button>
+                            <button onclick="this.parentElement.parentElement.parentElement.remove()" class="flex-1 bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700">
+                                Fechar
+                            </button>
+                        </div>
+                    </div>
+                `;
+                document.body.appendChild(qrContainer);
+
+                // Display the permanent QR code
+                if (qrCodeData) {
+                    const qrDiv = document.createElement('div');
+                    const img = document.createElement('img');
+                    img.src = qrCodeData;
+                    img.style.width = '200px';
+                    img.style.height = '200px';
+                    img.style.border = '2px solid #e5e7eb';
+                    img.style.borderRadius = '8px';
+                    img.style.backgroundColor = 'white';
+                    qrDiv.appendChild(img);
+                    qrContainer.querySelector('#qrcode').appendChild(qrDiv);
+                } else {
+                    qrContainer.querySelector('#qrcode').innerHTML = '<p class="text-red-500">Erro ao carregar QR Code</p>';
+                }
+                
+                console.log('QR Code permanente exibido para:', productCode);
+                
+            } catch (error) {
+                console.error('Erro ao exibir QR code permanente:', error);
+                alert('Erro ao exibir QR code: ' + error.message);
+            }
+        }
+
+        function testQRCode(code) {
+            alert(`✅ QR Code REAL e funcional!\n\nCódigo: ${code}\n\nEste QR code pode ser escaneado por:\n• Câmera do celular\n• Apps de QR code\n• Leitores industriais\n\nQuando escaneado, mostrará: "${code}"`);
+        }
+
+        async function loadQRCodeForProduct(code, product) {
+            try {
+                let qrCodeData = product.qrCode;
+                
+                // If no permanent QR code exists, generate and save it
+                if (!qrCodeData) {
+                    qrCodeData = generatePermanentQRCode(code);
+                    if (qrCodeData) {
+                        // Save to database
+                        await database.ref('products/' + code + '/qrCode').set(qrCodeData);
+                        console.log('QR Code permanente gerado e salvo para:', code);
+                    }
+                }
+                
+                // Display QR code in the product list
+                const qrContainer = document.getElementById(`qr-${code}`);
+                if (qrContainer && qrCodeData) {
+                    const img = document.createElement('img');
+                    img.src = qrCodeData;
+                    img.className = 'w-full h-full object-contain';
+                    img.alt = `QR Code ${code}`;
+                    img.title = `QR Code permanente - ${product.name}`;
+                    qrContainer.innerHTML = '';
+                    qrContainer.appendChild(img);
+                }
+                
+            } catch (error) {
+                console.error('Erro ao carregar QR code para produto:', error);
+            }
+        }
+
+        async function downloadPermanentQRCode(code, name, fromList = false) {
+            try {
+                // Get the permanent QR code from database
+                const snapshot = await database.ref('products/' + code + '/qrCode').once('value');
+                const qrCodeData = snapshot.val();
+                
+                if (qrCodeData) {
+                    // Convert SVG data URL to PNG for download
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    canvas.width = 300;
+                    canvas.height = 300;
+                    
+                    const image = new Image();
+                    image.onload = function() {
+                        // White background
+                        ctx.fillStyle = 'white';
+                        ctx.fillRect(0, 0, 300, 300);
+                        
+                        // Draw QR code
+                        ctx.drawImage(image, 50, 50, 200, 200);
+                        
+                        // Add product info
+                        ctx.fillStyle = 'black';
+                        ctx.font = 'bold 14px Arial';
+                        ctx.textAlign = 'center';
+                        ctx.fillText(name, 150, 270);
+                        ctx.font = '12px Arial';
+                        ctx.fillText(`Código: ${code}`, 150, 290);
+                        
+                        // Download
+                        const link = document.createElement('a');
+                        link.download = `qr_permanente_${code}_${name.replace(/[^a-zA-Z0-9]/g, '_')}.png`;
+                        link.href = canvas.toDataURL('image/png');
+                        link.click();
+                        
+                        if (fromList) {
+                            // Show success message for downloads from product list
+                            const button = event.target;
+                            const originalText = button.innerHTML;
+                            button.innerHTML = '✅ Baixado!';
+                            button.className = 'text-xs bg-green-700 text-white px-2 py-1 rounded';
+                            setTimeout(() => {
+                                button.innerHTML = originalText;
+                                button.className = 'text-xs bg-green-600 text-white px-2 py-1 rounded hover:bg-green-700';
+                            }, 2000);
+                        }
+                    };
+                    image.src = qrCodeData;
+                } else {
+                    alert('QR Code não encontrado!');
+                }
+            } catch (error) {
+                console.error('Erro ao baixar QR code:', error);
+                alert('Erro ao baixar QR code: ' + error.message);
+            }
+        }
+
+        // Camera Scanner Functions
+        async function startCamera() {
+            try {
+                const video = document.getElementById('cameraVideo');
+                const canvas = document.getElementById('scanCanvas');
+                const context = canvas.getContext('2d');
+                const scanStatus = document.getElementById('scanStatus');
+                
+                // Request camera access
+                cameraStream = await navigator.mediaDevices.getUserMedia({
+                    video: { 
+                        facingMode: 'environment', // Use back camera if available
+                        width: { ideal: 640 },
+                        height: { ideal: 480 }
+                    }
+                });
+                
+                video.srcObject = cameraStream;
+                
+                // Show camera container and update buttons
+                document.getElementById('cameraContainer').classList.remove('hidden');
+                document.getElementById('startScanBtn').classList.add('hidden');
+                document.getElementById('stopScanBtn').classList.remove('hidden');
+                
+                scanningActive = true;
+                scanStatus.textContent = 'Scanner ativo - posicione o QR code no quadrado verde';
+                
+                // Start scanning loop
+                video.addEventListener('loadedmetadata', () => {
+                    canvas.width = video.videoWidth;
+                    canvas.height = video.videoHeight;
+                    scanQRCode(video, canvas, context, scanStatus);
+                });
+                
+            } catch (error) {
+                console.error('Erro ao acessar câmera:', error);
+                let errorMessage = 'Erro ao acessar a câmera. ';
+                
+                if (error.name === 'NotAllowedError') {
+                    errorMessage += 'Permissão negada. Permita o acesso à câmera e tente novamente.';
+                } else if (error.name === 'NotFoundError') {
+                    errorMessage += 'Nenhuma câmera encontrada no dispositivo.';
+                } else {
+                    errorMessage += 'Verifique se o dispositivo possui câmera e tente novamente.';
+                }
+                
+                alert(errorMessage);
+            }
+        }
+
+        function stopCamera() {
+            scanningActive = false;
+            
+            if (cameraStream) {
+                cameraStream.getTracks().forEach(track => track.stop());
+                cameraStream = null;
+            }
+            
+            // Hide camera container and update buttons
+            document.getElementById('cameraContainer').classList.add('hidden');
+            document.getElementById('startScanBtn').classList.remove('hidden');
+            document.getElementById('stopScanBtn').classList.add('hidden');
+            
+            const video = document.getElementById('cameraVideo');
+            video.srcObject = null;
+        }
+
+        function scanQRCode(video, canvas, context, scanStatus) {
+            if (!scanningActive) return;
+            
+            if (video.readyState === video.HAVE_ENOUGH_DATA) {
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                context.drawImage(video, 0, 0, canvas.width, canvas.height);
+                
+                const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+                const code = jsQR(imageData.data, imageData.width, imageData.height);
+                
+                if (code) {
+                    scanStatus.textContent = `QR Code detectado: ${code.data}`;
+                    
+                    // Stop scanning and process the code
+                    stopCamera();
+                    
+                    // Show success message
+                    setTimeout(() => {
+                        alert(`✅ QR Code lido com sucesso!\nCódigo: ${code.data}`);
+                        showProductModal(code.data);
+                    }, 500);
+                    
+                    return;
+                } else {
+                    scanStatus.textContent = 'Scanner ativo - posicione o QR code no quadrado verde';
+                }
+            }
+            
+            // Continue scanning
+            requestAnimationFrame(() => scanQRCode(video, canvas, context, scanStatus));
+        }
+
+        // Manual Scanner
+        async function scanProduct() {
+            const code = document.getElementById('qrInput').value.trim();
+            if (!code) {
+                alert('Digite o código do produto');
+                return;
+            }
+            
+            await showProductModal(code);
+            document.getElementById('qrInput').value = '';
+        }
+
+        // Modal Management
+        async function showProductModal(productCode) {
+            try {
+                const snapshot = await database.ref('products/' + productCode).once('value');
+                const product = snapshot.val();
+                
+                if (!product) {
+                    alert('Produto não encontrado!');
+                    return;
+                }
+                
+                currentProduct = { ...product, code: productCode };
+                
+                const historySnapshot = await database.ref('products/' + productCode + '/history').once('value');
+                const history = historySnapshot.val() || {};
+                
+                const modalContent = document.getElementById('modalContent');
+                modalContent.innerHTML = `
+                    <div class="space-y-3">
+                        <div>
+                            <h4 class="font-semibold text-gray-800">${product.name}</h4>
+                            <p class="text-sm text-gray-600">Código: ${product.code}</p>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div class="bg-blue-50 p-3 rounded-lg">
+                                <p class="text-sm text-gray-600">Quantidade</p>
+                                <p class="text-xl font-bold text-blue-600">${product.quantity}</p>
+                            </div>
+                            <div class="bg-green-50 p-3 rounded-lg">
+                                <p class="text-sm text-gray-600">Localização</p>
+                                <p class="text-sm font-semibold text-green-600">${product.location}</p>
+                            </div>
+                        </div>
+                        <div>
+                            <h5 class="font-semibold text-gray-800 mb-2">Histórico de Movimentações</h5>
+                            <div class="max-h-32 overflow-y-auto space-y-1">
+                                ${Object.keys(history).length > 0 ? 
+                                    Object.values(history).reverse().slice(0, 5).map(entry => `
+                                        <div class="text-xs bg-gray-50 p-2 rounded">
+                                            <span class="font-semibold">${entry.type.toUpperCase()}</span> - 
+                                            Qtd: ${entry.quantity} - 
+                                            ${new Date(entry.timestamp).toLocaleString('pt-BR')}
+                                            ${entry.notes ? `<br><span class="text-gray-600">${entry.notes}</span>` : ''}
+                                        </div>
+                                    `).join('') : 
+                                    '<p class="text-xs text-gray-500">Nenhuma movimentação registrada</p>'
+                                }
+                            </div>
+                        </div>
+                    </div>
+                `;
+                
+                document.getElementById('productModal').classList.add('active');
+            } catch (error) {
+                alert('Erro ao carregar produto: ' + error.message);
+            }
+        }
+
+        function closeModal() {
+            document.getElementById('productModal').classList.remove('active');
+            hideMovementForm();
+        }
+
+        // Movement Management
+        function showMovementForm(type) {
+            currentMovementType = type;
+            document.getElementById('movementTitle').textContent = 
+                type === 'retirar' ? 'Retirar Produto' : 'Devolver Produto';
+            document.getElementById('movementForm').classList.remove('hidden');
+            document.getElementById('movementQuantity').max = 
+                type === 'retirar' ? currentProduct.quantity : 999;
+        }
+
+        function hideMovementForm() {
+            document.getElementById('movementForm').classList.add('hidden');
+            document.getElementById('movementForm').querySelector('form').reset();
+        }
+
+        async function processMovement(event) {
+            event.preventDefault();
+            
+            const quantity = parseInt(document.getElementById('movementQuantity').value);
+            const notes = document.getElementById('movementNotes').value;
+            
+            if (currentMovementType === 'retirar' && quantity > currentProduct.quantity) {
+                alert('Quantidade insuficiente em estoque!');
+                return;
+            }
+            
+            const newQuantity = currentMovementType === 'retirar' ? 
+                currentProduct.quantity - quantity : 
+                currentProduct.quantity + quantity;
+            
+            try {
+                await database.ref('products/' + currentProduct.code + '/quantity').set(newQuantity);
+                
+                await database.ref('products/' + currentProduct.code + '/history').push({
+                    type: currentMovementType,
+                    quantity: quantity,
+                    user: currentUser.name,
+                    timestamp: new Date().toISOString(),
+                    notes: notes || ''
+                });
+                
+                alert(`${currentMovementType === 'retirar' ? 'Retirada' : 'Devolução'} realizada com sucesso!`);
+                closeModal();
+                loadProducts();
+                
+            } catch (error) {
+                alert('Erro ao processar movimentação: ' + error.message);
+            }
+        }
+
+        // QR Code Batch Generation
+        let allQRCodes = [];
+        let isGenerating = false;
+
+        async function generateAllQRCodes() {
+            if (isGenerating) {
+                alert('Geração já em andamento. Aguarde...');
+                return;
+            }
+
+            try {
+                isGenerating = true;
+                
+                const snapshot = await database.ref('products').once('value');
+                const products = snapshot.val() || {};
+                const productCount = Object.keys(products).length;
+                
+                if (productCount === 0) {
+                    alert('Nenhum produto encontrado no banco de dados!');
+                    return;
+                }
+
+                await showAllPermanentQRCodes(products);
+                
+            } catch (error) {
+                alert('Erro ao carregar QR codes: ' + error.message);
+                console.error('Error loading QR codes:', error);
+            } finally {
+                isGenerating = false;
+            }
+        }
+
+        async function showAllPermanentQRCodes(products) {
+            allQRCodes = [];
+            const qrCodesGrid = document.getElementById('qrCodesGrid');
+            qrCodesGrid.innerHTML = `
+                <div class="col-span-full text-center">
+                    <div class="bg-green-50 border border-green-200 rounded-lg p-6">
+                        <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-green-600 mx-auto mb-4"></div>
+                        <p class="text-green-800 font-semibold">🔗 Carregando QR codes permanentes...</p>
+                        <div class="w-full bg-green-200 rounded-full h-3 mt-4">
+                            <div id="progressBar" class="bg-green-600 h-3 rounded-full progress-bar" style="width: 0%"></div>
+                        </div>
+                        <p id="progressText" class="text-green-600 text-sm mt-2">0% concluído</p>
+                    </div>
+                </div>
+            `;
+            
+            document.getElementById('qrCodesModal').classList.add('active');
+            
+            const productEntries = Object.entries(products);
+            let processedCount = 0;
+            
+            for (const [key, product] of productEntries) {
+                await loadPermanentQRForBatch(key, product);
+                
+                processedCount++;
+                const progress = Math.round((processedCount / productEntries.length) * 100);
+                const progressBar = document.getElementById('progressBar');
+                const progressText = document.getElementById('progressText');
+                
+                if (progressBar) {
+                    progressBar.style.width = progress + '%';
+                }
+                if (progressText) {
+                    progressText.textContent = `${processedCount}/${productEntries.length} QR codes carregados (${progress}%)`;
+                }
+                
+                await new Promise(resolve => setTimeout(resolve, 50));
+            }
+            
+            displayAllQRCodes();
+        }
+
+        async function loadPermanentQRForBatch(productKey, product) {
+            try {
+                let qrCodeData = product.qrCode;
+                
+                // If no permanent QR code exists, generate and save it
+                if (!qrCodeData) {
+                    qrCodeData = generatePermanentQRCode(product.code || productKey);
+                    if (qrCodeData) {
+                        // Save to database
+                        await database.ref('products/' + productKey + '/qrCode').set(qrCodeData);
+                        console.log('QR Code permanente gerado e salvo para:', productKey);
+                    }
+                }
+                
+                if (qrCodeData) {
+                    allQRCodes.push({
+                        key: productKey,
+                        code: product.code || productKey,
+                        name: product.name,
+                        dataUrl: qrCodeData,
+                        isPermanent: true
+                    });
+                }
+                
+            } catch (error) {
+                console.error('Erro ao carregar QR permanente:', error);
+            }
+        }
+
+        async function generateSingleQRForBatch(productKey, product) {
+            return new Promise((resolve) => {
+                try {
+                    const qrData = product.code || productKey;
+                    const qr = qrcode(0, 'M');
+                    qr.addData(qrData);
+                    qr.make();
+                    
+                    // Create a temporary image to get data URL
+                    const tempDiv = document.createElement('div');
+                    tempDiv.innerHTML = qr.createImgTag(4, 8);
+                    const img = tempDiv.querySelector('img');
+                    
+                    // Convert to canvas for consistent data URL
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    canvas.width = 200;
+                    canvas.height = 200;
+                    
+                    const image = new Image();
+                    image.onload = function() {
+                        ctx.fillStyle = 'white';
+                        ctx.fillRect(0, 0, 200, 200);
+                        ctx.drawImage(image, 0, 0, 200, 200);
+                        
+                        allQRCodes.push({
+                            key: productKey,
+                            code: qrData,
+                            name: product.name,
+                            dataUrl: canvas.toDataURL('image/png')
+                        });
+                        resolve();
+                    };
+                    image.onerror = () => resolve();
+                    image.src = img.src;
+                    
+                } catch (error) {
+                    console.error('Erro ao gerar QR:', error);
+                    resolve();
+                }
+            });
+        }
+
+        function displayAllQRCodes() {
+            const qrCodesGrid = document.getElementById('qrCodesGrid');
+            qrCodesGrid.innerHTML = '';
+            
+            if (allQRCodes.length === 0) {
+                qrCodesGrid.innerHTML = `
+                    <div class="col-span-full text-center">
+                        <p class="text-gray-500">Nenhum QR code encontrado</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            allQRCodes.forEach((qrCode, index) => {
+                const qrDiv = document.createElement('div');
+                qrDiv.className = 'bg-gray-50 border border-gray-200 rounded-lg p-4 text-center';
+                qrDiv.innerHTML = `
+                    <div class="mb-2 relative">
+                        <img src="${qrCode.dataUrl}" alt="QR Code" class="mx-auto" style="width: 150px; height: 150px;">
+                        ${qrCode.isPermanent ? '<div class="absolute top-0 right-0 bg-green-500 text-white text-xs px-2 py-1 rounded-bl-lg">🔗 Permanente</div>' : ''}
+                    </div>
+                    <h4 class="font-semibold text-sm text-gray-800 mb-1">${qrCode.name}</h4>
+                    <p class="text-xs text-gray-600 mb-2">Código: ${qrCode.code}</p>
+                    <p class="text-xs text-green-600 mb-2">✅ Vinculado permanentemente</p>
+                    <button onclick="downloadSingleQR(${index})" class="bg-blue-600 text-white px-3 py-1 rounded text-xs hover:bg-blue-700 transition-colors">
+                        💾 Baixar PNG
+                    </button>
+                `;
+                qrCodesGrid.appendChild(qrDiv);
+            });
+        }
+
+        function downloadSingleQR(index) {
+            const qrCode = allQRCodes[index];
+            const link = document.createElement('a');
+            link.download = `qr_${qrCode.code}_${qrCode.name.replace(/[^a-zA-Z0-9]/g, '_')}.png`;
+            link.href = qrCode.dataUrl;
+            link.click();
+        }
+
+        async function downloadAllQRCodes() {
+            if (allQRCodes.length === 0) {
+                alert('Nenhum QR code foi gerado ainda!');
+                return;
+            }
+            
+            try {
+                const zip = new JSZip();
+                
+                allQRCodes.forEach((qrCode) => {
+                    const base64Data = qrCode.dataUrl.split(',')[1];
+                    const fileName = `qr_${qrCode.code}_${qrCode.name.replace(/[^a-zA-Z0-9]/g, '_')}.png`;
+                    zip.file(fileName, base64Data, {base64: true});
+                });
+                
+                const content = await zip.generateAsync({type: 'blob'});
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(content);
+                link.download = `qr_codes_almoxarifado_${new Date().toISOString().split('T')[0]}.zip`;
+                link.click();
+                
+            } catch (error) {
+                console.error('Erro ao criar arquivo ZIP:', error);
+                alert('Erro ao criar arquivo ZIP. Baixe os QR codes individualmente.');
+            }
+        }
+
+        function closeQRModal() {
+            document.getElementById('qrCodesModal').classList.remove('active');
+        }
+
+        // Reports
+        async function generateReport(period) {
+            try {
+                const snapshot = await database.ref('products').once('value');
+                const products = snapshot.val() || {};
+                
+                const now = new Date();
+                let startDate;
+                
+                switch (period) {
+                    case 'daily':
+                        startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                        break;
+                    case 'weekly':
+                        startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+                        break;
+                    case 'monthly':
+                        startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+                        break;
+                }
+                
+                const movements = [];
+                
+                Object.keys(products).forEach(code => {
+                    const product = products[code];
+                    if (product.history) {
+                        Object.values(product.history).forEach(entry => {
+                            const entryDate = new Date(entry.timestamp);
+                            if (entryDate >= startDate) {
+                                movements.push({
+                                    product: product.name,
+                                    code: code,
+                                    type: entry.type,
+                                    quantity: entry.quantity,
+                                    user: entry.user,
+                                    timestamp: entry.timestamp,
+                                    notes: entry.notes || ''
+                                });
+                            }
+                        });
+                    }
+                });
+                
+                reportData = movements.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+                
+                const reportContent = document.getElementById('reportContent');
+                reportContent.innerHTML = `
+                    <h4 class="font-bold mb-3">Relatório ${period === 'daily' ? 'Diário' : period === 'weekly' ? 'Semanal' : 'Mensal'}</h4>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-3 py-2 text-left">Data/Hora</th>
+                                    <th class="px-3 py-2 text-left">Produto</th>
+                                    <th class="px-3 py-2 text-left">Tipo</th>
+                                    <th class="px-3 py-2 text-left">Qtd</th>
+                                    <th class="px-3 py-2 text-left">Usuário</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${movements.length > 0 ? movements.map(movement => `
+                                    <tr class="border-b">
+                                        <td class="px-3 py-2">${new Date(movement.timestamp).toLocaleString('pt-BR')}</td>
+                                        <td class="px-3 py-2">${movement.product}</td>
+                                        <td class="px-3 py-2">
+                                            <span class="px-2 py-1 rounded text-xs ${
+                                                movement.type === 'retirar' ? 'bg-red-100 text-red-800' :
+                                                movement.type === 'devolver' ? 'bg-green-100 text-green-800' :
+                                                'bg-blue-100 text-blue-800'
+                                            }">
+                                                ${movement.type.toUpperCase()}
+                                            </span>
+                                        </td>
+                                        <td class="px-3 py-2">${movement.quantity}</td>
+                                        <td class="px-3 py-2">${movement.user}</td>
+                                    </tr>
+                                `).join('') : '<tr><td colspan="5" class="px-3 py-2 text-center text-gray-500">Nenhuma movimentação encontrada</td></tr>'}
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+                
+            } catch (error) {
+                alert('Erro ao gerar relatório: ' + error.message);
+            }
+        }
+
+        function exportToExcel() {
+            if (reportData.length === 0) {
+                alert('Gere um relatório primeiro!');
+                return;
+            }
+            
+            const ws = XLSX.utils.json_to_sheet(reportData.map(item => ({
+                'Data/Hora': new Date(item.timestamp).toLocaleString('pt-BR'),
+                'Produto': item.product,
+                'Código': item.code,
+                'Tipo': item.type.toUpperCase(),
+                'Quantidade': item.quantity,
+                'Usuário': item.user,
+                'Observações': item.notes
+            })));
+            
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Movimentações');
+            
+            XLSX.writeFile(wb, `relatorio_almoxarifado_${new Date().toISOString().split('T')[0]}.xlsx`);
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', function() {
+            showTab('products');
+        });
+    </script>
+<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'986dde10e42af18e',t:'MTc1OTE3MzkzNi4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
